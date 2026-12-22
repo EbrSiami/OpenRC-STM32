@@ -2,8 +2,8 @@
  * @file main.cpp
  * @author Александр Королёв
  * @brief STM32 RC Transmitter Firmware - Main Entry Point
- * @version 4.0.1
- * @date 2026-04-25
+ * @version 4.1.0
+ * @date 2026-12-22
  * @copyright Copyright (c) 2026
  * Dedicated to Marya for the core logic contributions.
  * 
@@ -89,15 +89,15 @@ const int MAX_TRIM_VALUE = 3072;
 const float R1 = 22.0;
 const float R2 = 6.8;
 const float ADC_MAX_VOLTAGE = 3.3;
-const float CORRECTION_FACTOR = 1.035;
+const float CORRECTION_FACTOR = 1.122; // Adjust based on calibration
 const float LOW_BATT_WARNING_VOLTAGE = 7.4;
 
 // i'll put this right here to make loop a bit lighter
 const float VOLTAGE_CONVERSION_FACTOR = (ADC_MAX_VOLTAGE / 4095.0) * ((R1 + R2) / R2) * CORRECTION_FACTOR;
 
 unsigned long lastBatteryReadTime = 0;
-const unsigned long BATTERY_INTERVAL = 250; // read fucking battery voltage every 250ms (4 times a second)
-const float BATTERY_ALPHA = 0.1; // filter factor (lower value, better filter but slower)
+const unsigned long BATTERY_INTERVAL = 500; // read fucking battery voltage every 500ms (2 times a second)
+const float BATTERY_ALPHA = 0.05; // filter factor (lower value, better filter but slower)
 
 float batteryVoltage = 0.0;
 bool lowBatteryWarningActive = false;
@@ -143,8 +143,13 @@ int tempCalibMax[4];
 int expoMenuIndex = 0;
 bool isExpoEditMode = false;
 
+// Reset Menu States
+int resetMenuIndex = RESET_BACK;
+bool isResetConfirmMode = false;
+int resetConfirmIndex = 0; // 0 = NO, 1 = YES
+
 // center deadband
-const int deadband = 50;  // NOTE: it depends on the quality of sticks youre using.
+const int deadband = 80;  // NOTE: it depends on the quality of sticks youre using.
 
 // ADC update rate
 unsigned long lastAdcTime = 0;
@@ -249,6 +254,67 @@ void saveSettings() {
     interrupts();
 }
 
+void resetTrimsDefaults() {
+    settings.trim1 = 2048;
+    settings.trim2 = 2048;
+    settings.trim3 = 2048;
+}
+
+void resetCalibrationDefaults() {
+    for (int i = 0; i < 4; i++) {
+        settings.calibMin[i] = 0;
+        settings.calibCenter[i] = 2048;
+        settings.calibMax[i] = 4095;
+    }
+    calibStep = 0;
+}
+
+void resetExpoDefaults() {
+    settings.expoRoll = 0;
+    settings.expoPitch = 0;
+    settings.expoYaw = 0;
+}
+
+void resetEPADefaults() {
+    for (int i = 0; i < 4; i++) {
+        settings.epaMin[i] = 0;
+        settings.epaMax[i] = 4095;
+    }
+}
+
+void resetSubTrimDefaults() {
+    for (int i = 0; i < 4; i++) {
+        settings.subTrim[i] = 2048;
+    }
+}
+
+void applyDefaultSettings() {
+    memset(&settings, 0, sizeof(RadioSettings));
+    settings.magic = SETTINGS_MAGIC;
+
+    resetTrimsDefaults();
+    settings.airplaneMode = false;
+    settings.buzzerEnabled = true;
+    settings.lightModeEnabled = false;
+
+    settings.dualRateRoll = 100;
+    settings.dualRatePitch = 100;
+    settings.dualRateYaw = 100;
+    settings.dualRateEnabled = false;
+
+    resetCalibrationDefaults();
+    resetExpoDefaults();
+
+    settings.mixMode = 0;
+
+    for (int i = 0; i < 8; i++) {
+        settings.channelInverted[i] = false;
+    }
+
+    resetEPADefaults();
+    resetSubTrimDefaults();
+}
+
 void loadSettings() {
 
     EEPROM.get(10, settings);
@@ -258,49 +324,7 @@ void loadSettings() {
     bool invalid = (settings.magic != SETTINGS_MAGIC) || (settings.checksum != calculateChecksum());
 
     if (invalid) {
-
-        memset(&settings, 0, sizeof(RadioSettings));
-
-        settings.magic = SETTINGS_MAGIC;
-
-        settings.trim1 = 2048;
-        settings.trim2 = 2048;
-        settings.trim3 = 2048;
-        settings.airplaneMode = false;
-        settings.buzzerEnabled = true;
-        settings.lightModeEnabled = false;
-
-        // Be sure about default D/R values
-        settings.dualRateRoll = 100;
-        settings.dualRatePitch = 100;
-        settings.dualRateYaw = 100;
-        settings.dualRateEnabled = false;
-
-        // Checking the calibration
-        for (int i = 0; i < 4; i++) {
-            settings.calibMin[i] = 0;
-            settings.calibCenter[i] = 2048;
-            settings.calibMax[i] = 4095;
-        }
-
-        // Checking the Expo values
-        settings.expoRoll = 0;
-        settings.expoPitch = 0;
-        settings.expoYaw = 0;
-
-        // Default Channels mix
-        settings.mixMode = 0;
-
-        // check the invert channl status
-        for (int i = 0; i < 8; i++) {
-            settings.channelInverted[i] = false;
-        }
-
-        for (int i = 0; i < 4; i++) {
-            settings.epaMin[i] = 0;
-            settings.subTrim[i] = 2048;
-            settings.epaMax[i] = 4095;
-        }
+        applyDefaultSettings();
 
         // finally saves the settings 
         saveSettings();
@@ -430,6 +454,9 @@ void checkAutoReturn() {
     isExpoEditMode = false;
     isAdvEditMode = false;
     
+    isResetConfirmMode = false;
+    resetConfirmIndex = 0;
+
     // Return to main page
     currentPage = PAGE_MAIN3;
     settingsMenuIndex = 0;
@@ -460,6 +487,15 @@ void handleNavigationButtons() {
         case PAGE_CHANNELS_ADVANCED: currentMaxIndex = 4; activeIndexPtr = &advChannelSelectIndex; break;
         case PAGE_CHANNEL_CONFIG:    currentMaxIndex = 4; activeIndexPtr = &advConfigMenuIndex; break;
         case PAGE_EXPO: currentMaxIndex = 4; activeIndexPtr = &expoMenuIndex; break;
+        case PAGE_RESET:
+            if (isResetConfirmMode) {
+                currentMaxIndex = 1; // 0: NO, 1: YES
+                activeIndexPtr = &resetConfirmIndex;
+            } else {
+                currentMaxIndex = RESET_BACK; // 0..6 (6 items + <<)
+                activeIndexPtr = &resetMenuIndex;
+            }
+            break;
     }
 
     // ----------------------
@@ -619,8 +655,8 @@ void handleNavigationButtons() {
                         settings.buzzerEnabled = !settings.buzzerEnabled; saveSettings(); showSavingFeedback(); playBeepEvent(EVT_CONFIRM); break;
                     case SETTING_THROTTLE_MODE:
                         settings.airplaneMode = !settings.airplaneMode; saveSettings(); showSavingFeedback(); playBeepEvent(EVT_CONFIRM); break;
-                    case SETTING_RESET_TRIMS:
-                        settings.trim1 = 2048; settings.trim2 = 2048; settings.trim3 = 2048; saveSettings(); showSavingFeedback(); playBeepEvent(EVT_CONFIRM); break;
+                    case SETTING_RESET:
+                        currentPage = PAGE_RESET; resetMenuIndex = RESET_BACK; isResetConfirmMode = false; resetConfirmIndex = 0; playBeepEvent(EVT_CONFIRM); break;
                     case SETTING_CH_INVERT:
                         currentPage = PAGE_CH_INVERT; invertMenuIndex = 0; playBeepEvent(EVT_CLICK); break;
                     case SETTING_INFO:
@@ -802,6 +838,40 @@ void handleNavigationButtons() {
                     currentPage = PAGE_FEATURES;
                     featuresMenuIndex = FEATURE_EXPO;
                     playBeepEvent(EVT_CANCEL); 
+                }
+                break;
+
+            case PAGE_RESET:
+                if (isResetConfirmMode) {
+                    if (resetConfirmIndex == 0) {
+                        // NO - Cancel
+                        isResetConfirmMode = false;
+                        playBeepEvent(EVT_CANCEL);
+                    } else {
+                        // YES - Execute selected reset
+                        switch (resetMenuIndex) {
+                            case RESET_CALIBRATION: resetCalibrationDefaults(); break;
+                            case RESET_EXPO:        resetExpoDefaults(); break;
+                            case RESET_EPA:         resetEPADefaults(); break;
+                            case RESET_SUBTRIM:     resetSubTrimDefaults(); break;
+                            case RESET_TRIMS:       resetTrimsDefaults(); break;
+                            case RESET_ALL:         applyDefaultSettings(); break;
+                        }
+                        saveSettings();
+                        showSavingFeedback();
+                        isResetConfirmMode = false;
+                        resetConfirmIndex = 0;
+                    }
+                } else {
+                    if (resetMenuIndex == RESET_BACK) {
+                        currentPage = MENU;
+                        settingsMenuIndex = SETTING_RESET;
+                        playBeepEvent(EVT_CANCEL);
+                    } else {
+                        isResetConfirmMode = true;
+                        resetConfirmIndex = 0;
+                        playBeepEvent(EVT_CLICK);
+                    }
                 }
                 break;
         }
@@ -1283,7 +1353,8 @@ void loop() {
                     data.aux2, data.aux3, data.aux4, batteryVoltage, selectedTimerMinutes,
                     isTimerArmed, isTimerRunning, timerRemainingMillis, isTimeEditMode,
                     invertMenuIndex, drMenuIndex, advChannelSelectIndex, advConfigMenuIndex,
-                    currentEditingChannel, isAdvEditMode, expoMenuIndex, isExpoEditMode
+                    currentEditingChannel, isAdvEditMode, expoMenuIndex, isExpoEditMode,
+                    resetMenuIndex, isResetConfirmMode, resetConfirmIndex
                     );
     }
 

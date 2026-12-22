@@ -2,8 +2,8 @@
  * @file DisplayManager.cpp
  * @author Александр Королёв
  * @brief OLED UI & Graphics Engine
- * @version 4.0.1
- * @date 2026-04-23
+ * @version 4.1.0
+ * @date 2026-12-22
  * 
  * Manages all graphical user interface (GUI) elements including:
  * - Boot splash screen animation
@@ -255,7 +255,8 @@ void drawCurrentPage(
     float voltage,
     int timerSelection, bool timerIsArmed, bool timerIsRunning, long timerValue, bool isTimeEditMode,
     int invertMenuIndex, int drMenuIndex, int advChannelSelectIndex, int advConfigMenuIndex, 
-    int currentEditingChannel, bool isAdvEditMode, int expoMenuIndex, bool isExpoEditMode
+    int currentEditingChannel, bool isAdvEditMode, int expoMenuIndex, bool isExpoEditMode,
+    int resetMenuIndex, bool isResetConfirmMode, int resetConfirmIndex
 ) {
     display.clearDisplay();
     display.setTextSize(1);
@@ -546,8 +547,8 @@ void drawCurrentPage(
                         display.print("Buzzer: "); display.print(settings.buzzerEnabled ? "On" : "Off"); break;
                     case SETTING_CH_INVERT:
                         display.print("Channel Invert >"); break;
-                    case SETTING_RESET_TRIMS:
-                        display.print("Reset Trims"); break;
+                    case SETTING_RESET:
+                        display.print("Reset >"); break;
                     case SETTING_THROTTLE_MODE:
                         display.print("Thr Mode: ");
                         display.print(settings.airplaneMode ? "AIR" : "NRM");
@@ -700,7 +701,7 @@ void drawCurrentPage(
             display.setTextColor(SSD1306_WHITE);
             
             display.setCursor(17, 22);
-            display.println("Firmware: V2.6.1");
+            display.println("Firmware: V4.1.0");
             
             display.setCursor(11, 34);
             display.println("Tel: xx--xxxxxxxxx");
@@ -1027,6 +1028,87 @@ void drawCurrentPage(
 
             break;
         }
+        // ---------------------------------------------------------------------
+        // --- PAGE: RESET MENU  ---
+        // ---------------------------------------------------------------------
+        case PAGE_RESET: {
+            pageDisplayName = "Reset";
+            display.setTextSize(1);
+
+            if (!isResetConfirmMode) {
+                for (int i = 0; i < RESET_BACK; i++) {
+                    int y = 8 * i + 4;
+                    if (i == resetMenuIndex) {
+                        display.fillRect(0, y - 1, SCREEN_WIDTH, 9, SSD1306_WHITE);
+                        display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
+                    } else {
+                        display.setTextColor(SSD1306_WHITE);
+                    }
+
+                    display.setCursor(5, y);
+                    switch (i) {
+                        case RESET_CALIBRATION: display.print("Reset Calibration"); break;
+                        case RESET_EXPO:        display.print("Reset Expo"); break;
+                        case RESET_EPA:         display.print("Reset EPA"); break;
+                        case RESET_SUBTRIM:     display.print("Reset SubTrim"); break;
+                        case RESET_TRIMS:       display.print("Reset Trims"); break;
+                        case RESET_ALL:         display.print("Reset All (Factory)"); break;
+                    }
+                }
+
+                // Back Button (same style as PAGE_FEATURES)
+                drawNavFooter(RESET_BACK, -1, resetMenuIndex);
+            } else {
+                const char* prompt = "Reset?";
+                switch (resetMenuIndex) {
+                    case RESET_CALIBRATION: prompt = "Reset Calibration?"; break;
+                    case RESET_EXPO:        prompt = "Reset Expo?"; break;
+                    case RESET_EPA:         prompt = "Reset EPA?"; break;
+                    case RESET_SUBTRIM:     prompt = "Reset SubTrim?"; break;
+                    case RESET_TRIMS:       prompt = "Reset Trims?"; break;
+                    case RESET_ALL:         prompt = "Factory Reset ALL?"; break;
+                }
+
+                display.drawRoundRect(4, 4, 120, 48, 4, SSD1306_WHITE);
+
+                int16_t px, py; uint16_t pw, ph;
+                display.getTextBounds(prompt, 0, 0, &px, &py, &pw, &ph);
+                display.setCursor((SCREEN_WIDTH - pw) / 2, 12);
+                display.print(prompt);
+
+                const char* subText = "Are you sure?";
+                display.getTextBounds(subText, 0, 0, &px, &py, &pw, &ph);
+                display.setCursor((SCREEN_WIDTH - pw) / 2, 24);
+                display.print(subText);
+
+                // NO button (Index 0)
+                if (resetConfirmIndex == 0) {
+                    display.fillRoundRect(14, 35, 42, 12, 3, SSD1306_WHITE);
+                    display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
+                } else {
+                    display.drawRoundRect(14, 35, 42, 12, 3, SSD1306_WHITE);
+                    display.setTextColor(SSD1306_WHITE);
+                }
+                display.setCursor(29, 38);
+                display.print("NO");
+
+                // YES button (Index 1)
+                display.setTextColor(SSD1306_WHITE);
+                if (resetConfirmIndex == 1) {
+                    display.fillRoundRect(72, 35, 42, 12, 3, SSD1306_WHITE);
+                    display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
+                } else {
+                    display.drawRoundRect(72, 35, 42, 12, 3, SSD1306_WHITE);
+                    display.setTextColor(SSD1306_WHITE);
+                }
+                display.setCursor(84, 38);
+                display.print("YES");
+
+                display.setTextColor(SSD1306_WHITE);
+            }
+            break;
+        }
+
     }
 
     // --- Footer: Draw Page Name Centered ---

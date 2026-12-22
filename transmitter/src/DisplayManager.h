@@ -2,8 +2,8 @@
  * @file DisplayManager.h
  * @author Александр Королёв
  * @brief Interface for OLED Display Management
- * @version 4.0.1
- * @date 2026-04-23
+ * @version 4.1.0
+ * @date 2026-12-22
  *
  * Description:
  * Defines display states, menu items, and rendering prototypes.
@@ -45,7 +45,8 @@ enum DisplayState {
     PAGE_DUAL_RATE,
     PAGE_CHANNELS_ADVANCED,
     PAGE_CHANNEL_CONFIG,
-    PAGE_EXPO
+    PAGE_EXPO,
+    PAGE_RESET
 };
 
 /**
@@ -56,7 +57,7 @@ enum SettingsMenu {
     SETTING_LIGHT_MODE,
     SETTING_BUZZER,
     SETTING_CH_INVERT,
-    SETTING_RESET_TRIMS,
+    SETTING_RESET,
     SETTING_THROTTLE_MODE, // Switches between Airplane (0-100) and Quad (Center-based)
     SETTING_INFO,
     SETTING_BACK,          // Navigation Back Button
@@ -73,6 +74,17 @@ enum FeaturesMenu {
     FEATURE_SIMULATOR,
     FEATURE_BACK,
     FEATURE_TOTAL
+};
+
+enum ResetMenu {
+    RESET_CALIBRATION,
+    RESET_EXPO,
+    RESET_EPA,
+    RESET_SUBTRIM,
+    RESET_TRIMS,
+    RESET_ALL,
+    RESET_BACK,
+    RESET_TOTAL
 };
 
 // =============================================================================
@@ -150,8 +162,10 @@ void drawCurrentPage(
     int currentEditingChannel,
     bool isAdvEditMode,
     int expoMenuIndex,
-    bool isExpoEditMode 
-
+    bool isExpoEditMode,
+    int resetMenuIndex,
+    bool isResetConfirmMode,
+    int resetConfirmIndex
 );
 
 #endif // DISPLAY_MANAGER_H
